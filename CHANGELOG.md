@@ -2,6 +2,15 @@
 
 This repository now consolidates the separate kojiPDF version repositories into the main `Code4Construct/kojiPDF` repository.
 
+## v2.6.4
+
+- Update application displays, executable metadata and installer version definitions to v2.6.4 (security update candidate; Actions build and packaged validation remain pending).
+- Validate Python 3.12.16 and pin updated runtime/build dependencies with a Windows dependency lock (SDD feature 024).
+- Disable Office macros before conversion, reject Excel 4.0 macro sheets, suppress supported link/event updates and isolate Excel sheet exports.
+- Confirm document/folder links before filesystem access; refuse executable, script, shortcut and unsupported file targets.
+- Bound ZIP and EMZ expansion and image-to-PDF formats, input size, frame count and pixels; retain source files on refusal.
+- Verify 199 automated tests on the patched runtime before the version-only update; record dependency lookup results separately from unperformed live Office/network/malware checks.
+
 ## v2.6.3
 
 - Make Viewer external storage optional and off by default; keep browsing and search available using temporary indexes.

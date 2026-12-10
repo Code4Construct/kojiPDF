@@ -3,10 +3,13 @@ from __future__ import annotations
 import shutil
 import zipfile
 import re
+import stat
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 import m53path_display_map as display_names
+from security_limits import DEFAULT_LIMITS, ArchiveBudget, CHUNK_BYTES, SecurityLimitError
 
 
 SUPPORTED_ZIP_EXTENSIONS = {".zip"}
@@ -48,7 +51,8 @@ def safe_member_parts(member_name: str) -> tuple[str, ...]:
     for part in parts:
         if part in ("", "."):
             continue
-        if part == ".." or ":" in part:
+        reserved = part.split(".", 1)[0].upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+        if part == ".." or ":" in part or part.endswith((".", " ")) or reserved:
             raise RuntimeError(f"安全でないZIP内パスです: {member_name}")
         safe_parts.append(part)
 
@@ -120,13 +124,25 @@ def short_zip_member_path(output_dir: Path, parts: tuple[str, ...], directory_ca
     return directory_cache[key]
 
 
-def extract_zip_file(zip_path: str | Path, delete_source: bool = True) -> ZipExtractionResult:
+def extract_zip_file(zip_path: str | Path, delete_source: bool = True, *, limits=DEFAULT_LIMITS, budget=None) -> ZipExtractionResult:
     zip_path = Path(zip_path)
     output_dir = None
+    owned_output = False
+    budget = budget if budget is not None else ArchiveBudget(limits)
+    limits = budget.limits
+    deadline = time.monotonic() + limits.zip_seconds
+
+    def check_deadline():
+        if time.monotonic() >= deadline:
+            raise SecurityLimitError("ZIP processing time exceeds the limit.")
 
     try:
         with zipfile.ZipFile(zip_path) as zip_file:
+            budget.admit(zip_file.infolist())
             for info in zip_file.infolist():
+                check_deadline()
+                if stat.S_ISLNK(info.external_attr >> 16):
+                    raise SecurityLimitError("ZIP symbolic links are not supported.")
                 if info.flag_bits & 0x1:
                     raise RuntimeError("パスワード付きZIPには対応していません。")
 
@@ -158,8 +174,10 @@ def extract_zip_file(zip_path: str | Path, delete_source: bool = True) -> ZipExt
                 )
 
             output_dir.mkdir(parents=True, exist_ok=use_short_paths)
+            owned_output = True
             directory_cache = {}
             for info, parts in members:
+                check_deadline()
                 target_parts = parts[1:] if flatten_zip_name else parts
                 target_path = (
                     short_zip_member_path(output_dir, target_parts, directory_cache)
@@ -174,14 +192,25 @@ def extract_zip_file(zip_path: str | Path, delete_source: bool = True) -> ZipExt
 
                 target_path.parent.mkdir(parents=True, exist_ok=True)
                 with zip_file.open(info) as source_file, target_path.open("wb") as destination_file:
-                    shutil.copyfileobj(source_file, destination_file)
+                    member_bytes = 0
+                    while True:
+                        check_deadline()
+                        chunk = source_file.read(CHUNK_BYTES)
+                        if not chunk:
+                            break
+                        member_bytes += len(chunk)
+                        if member_bytes > limits.zip_file_bytes or member_bytes > max(1, info.compress_size) * limits.zip_ratio:
+                            raise SecurityLimitError("ZIP actual member output exceeds the limit.")
+                        budget.consume(len(chunk))
+                        destination_file.write(chunk)
+            check_deadline()
 
         if delete_source:
             zip_path.unlink(missing_ok=True)
 
         return ZipExtractionResult(success=True, source=zip_path, output=output_dir)
     except Exception as exc:
-        if output_dir is not None and output_dir.exists():
+        if owned_output and output_dir is not None and output_dir.exists():
             shutil.rmtree(output_dir, ignore_errors=True)
         return ZipExtractionResult(success=False, source=zip_path, output=output_dir, error=str(exc))
 
@@ -195,9 +224,10 @@ def extract_all_zips_in_folder(folder_path: str | Path, issue_report=None) -> li
     )
 
     results = []
+    budget = ArchiveBudget()
     for zip_file in zip_files:
         print(f"Extracting zip file: {zip_file}")
-        result = extract_zip_file(zip_file)
+        result = extract_zip_file(zip_file, budget=budget)
         results.append(result)
         if result.success:
             print(f"Zip extraction complete: {result.output}")

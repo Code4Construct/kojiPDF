@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QImage, QKeySequence, QPaint
 from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QMenu, QMessageBox, QToolTip
 
 from .pdf_jobs import PdfJob, TileRenderer
+from .link_security import permitted_document_path
 
 
 class ZoomMode(IntEnum):
@@ -675,8 +676,23 @@ class PdfPageView(QAbstractScrollArea):
             if not os.path.isabs(path):
                 path = os.path.join(os.path.dirname(self.link_base_path), path)
             path = os.path.abspath(path)
+            if not permitted_document_path(path):
+                QMessageBox.warning(self, "リンクを開けません", "安全のため、この種類のファイルへのリンクは開けません。\n" + path)
+                return True
+            if QMessageBox.question(
+                self, "ファイルリンクを開く", "次のリンク先を開きますか？\n" + path,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return True
             if not os.path.exists(path):
                 QMessageBox.warning(self, "リンク先が見つかりません", path)
+                return True
+            if not permitted_document_path(os.path.realpath(path)):
+                QMessageBox.warning(self, "リンクを開けません", "安全のため、リンク先の実ファイルは開けません。\n" + path)
+                return True
+            if not os.path.splitext(path.rstrip("\\/"))[1] and not os.path.isdir(path):
+                QMessageBox.warning(self, "リンクを開けません", "拡張子のないファイルへのリンクは開けません。\n" + path)
                 return True
             url = QUrl.fromLocalFile(path)
         if not QDesktopServices.openUrl(url):

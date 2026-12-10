@@ -16,6 +16,7 @@
     "koji_viewer/assets/icons/kojiPDFviewer.ico",
     "koji_viewer/db.py",
     "koji_viewer/large_view.py",
+    "koji_viewer/link_security.py",
     "koji_viewer/main.py",
     "koji_viewer/outlook_reply.py",
     "koji_viewer/parser.py",
@@ -55,10 +56,14 @@
     "m51zip_extract.py",
     "m52launch_config.py",
     "m53path_display_map.py",
+    "office_security.py",
     "publish-manifest.json",
     "qt_dialog_bridge.py",
     "qt_dialogs.py",
+    "requirements-lock.txt",
     "requirements.txt",
+    "security_limits.py",
+    "tools/setup_ci_python.ps1",
     "tools/verify_publish.py",
     "viewer_launcher.py"
   ]

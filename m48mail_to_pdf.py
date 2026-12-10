@@ -20,6 +20,8 @@ from typing import Iterable
 from uuid import uuid4
 from urllib.parse import quote, unquote
 import m53path_display_map as display_names
+from office_security import configure_office_security
+from security_limits import DEFAULT_LIMITS, bounded_gzip, check_image_dimensions
 
 CID_PROPERTY_UNICODE = "http://schemas.microsoft.com/mapi/proptag/0x3712001F"
 CID_PROPERTY_ANSI = "http://schemas.microsoft.com/mapi/proptag/0x3712001E"
@@ -217,6 +219,7 @@ def close_word_document_without_saving(document) -> None:
 def quit_word_without_saving(word) -> None:
     try:
         word.DisplayAlerts = 0
+        configure_office_security(word, "word")
     except Exception:
         pass
     try:
@@ -448,11 +451,20 @@ def get_content_id(attachment) -> str | None:
     return str(content_id) if content_id else None
 
 
-def convert_emz_payload_to_png(payload: bytes, output_path: Path) -> None:
+def convert_emz_payload_to_png(payload: bytes, output_path: Path, *, limits=DEFAULT_LIMITS) -> None:
     from PIL import Image
 
-    emf_payload = gzip.decompress(payload)
-    with Image.open(io.BytesIO(emf_payload)) as image:
+    emf_payload = bounded_gzip(payload, limits)
+    with Image.open(io.BytesIO(emf_payload), formats=("WMF",)) as image:
+        check_image_dimensions(image, limits)
+        # Pillow rescales EMF/WMF from the header's own DPI, not always 72.
+        dpi = image.info.get("dpi", 72)
+        xdpi, ydpi = dpi if isinstance(dpi, tuple) else (dpi, dpi)
+        rendered_width = int(image.width * 144 / xdpi)
+        rendered_height = int(image.height * 144 / ydpi)
+        rendered_pixels = rendered_width * rendered_height
+        if min(rendered_width, rendered_height) <= 0 or rendered_pixels > min(limits.image_frame_pixels, limits.image_total_pixels):
+            raise ValueError("EMZ rendered image exceeds the pixel limit.")
         image.load(dpi=144)
         image.save(output_path, format="PNG")
 

@@ -145,16 +145,39 @@ jobs:
           "need_checksums=$($needChecksums.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "artifact_branch=$artifactBranch" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-      - name: Set up Python
+      - name: Set up Python bootstrap
         if: steps.plan.outputs.run_nuitka == 'true'
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.12.10" # Windows bootstrap only; patched runtime below
           cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-lock.txt
+
+      - name: Prepare checksum-pinned Python 3.12.16
+        if: steps.plan.outputs.run_nuitka == 'true'
+        shell: powershell
+        run: ./tools/setup_ci_python.ps1
 
       - name: Install Python dependencies
         if: steps.plan.outputs.run_nuitka == 'true'
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install -r requirements.txt -c requirements-lock.txt
+
+      - name: Verify dependencies and available tests
+        if: steps.plan.outputs.run_nuitka == 'true'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Test-Path tests) {
+            python -m unittest discover -s tests -v
+          } else {
+            Write-Host "Full regression suite is not included in this source distribution; checking runtime imports."
+            python -c "import m40office2pdf, m48mail_to_pdf, m49image_to_pdf, m51zip_extract, koji_viewer.pdf_view"
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Check code signing secrets
         id: codesign

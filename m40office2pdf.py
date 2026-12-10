@@ -2,6 +2,7 @@ import os
 import tempfile
 import time
 import fitz  # PyMuPDF
+from office_security import configure_office_security, preflight_excel, reject_open_macro_sheets
 
 WORD_EXTENSIONS = {'.doc', '.docx', '.docm'}
 EXCEL_EXTENSIONS = {'.xls', '.xlsx', '.xlsm'}
@@ -74,20 +75,28 @@ def convert_word_to_pdf(input_path, output_path):
 
     pythoncom.CoInitialize()
     word = None
+    doc = None
     try:
         word = win32com.client.DispatchEx("Word.Application")
         word.Visible = False
         word.DisplayAlerts = False
-        doc = word.Documents.Open(os.path.abspath(input_path))
+        configure_office_security(word, "word")
+        doc = word.Documents.Open(os.path.abspath(input_path), ReadOnly=True, AddToRecentFiles=False)
         doc.SaveAs(os.path.abspath(output_path), FileFormat=17)  # 17 = PDF
-        doc.Close()
+        doc.Close(False)
+        doc = None
     except Exception as e:
         raise OfficeOperationError("Microsoft Word", input_path, "convert document", e) from e
     finally:
-        if word:
-            word.Quit()
-            del word
-        pythoncom.CoUninitialize()
+        try:
+            if doc is not None:
+                doc.Close(False)
+        finally:
+            try:
+                if word is not None:
+                    word.Quit()
+            finally:
+                pythoncom.CoUninitialize()
 
 def convert_excel_to_pdf_with_bookmarks(input_path, output_path):
     import pythoncom
@@ -95,18 +104,24 @@ def convert_excel_to_pdf_with_bookmarks(input_path, output_path):
 
     pythoncom.CoInitialize()
     excel = None
+    wb = None
+    temporary = tempfile.TemporaryDirectory(prefix="kojiPDF-excel-")
     try:
+        preflight_excel(input_path)
         excel = win32com.client.DispatchEx("Excel.Application")
         excel.DisplayAlerts = False
         excel.Visible = False
-        wb = excel.Workbooks.Open(os.path.abspath(input_path))
+        configure_office_security(excel, "excel")
+        wb = excel.Workbooks.Open(os.path.abspath(input_path), UpdateLinks=0, ReadOnly=True,
+                                 IgnoreReadOnlyRecommended=True, AddToMru=False)
+        reject_open_macro_sheets(wb)
         temp_files = []
         visible_sheets = [sheet for sheet in wb.Sheets if sheet.Visible == -1]
         add_sheet_bookmarks = len(visible_sheets) >= 2
 
         for i, sheet in enumerate(visible_sheets):
             sheet_name = sheet.Name
-            temp_pdf_path = os.path.join(tempfile.gettempdir(), f"{sheet_name}_{i}.pdf")
+            temp_pdf_path = os.path.join(temporary.name, f"sheet_{i}.pdf")
 
             #print(f"Exporting: {temp_pdf_path}")  # どのシートをエクスポートするか確認
 
@@ -117,16 +132,25 @@ def convert_excel_to_pdf_with_bookmarks(input_path, output_path):
                 raise OfficeOperationError("Microsoft Excel", input_path, f"export worksheet: {sheet_name}", e) from e
 
         wb.Close(False)
+        wb = None
         merge_pdfs_with_bookmarks(temp_files, output_path, add_bookmarks=add_sheet_bookmarks)
     except OfficeOperationError:
         raise
     except Exception as e:
         raise OfficeOperationError("Microsoft Excel", input_path, "convert workbook", e) from e
     finally:
-        if excel:
-            excel.Quit()
-            del excel
-        pythoncom.CoUninitialize()
+        try:
+            if wb is not None:
+                wb.Close(False)
+        finally:
+            try:
+                if excel is not None:
+                    excel.Quit()
+            finally:
+                try:
+                    temporary.cleanup()
+                finally:
+                    pythoncom.CoUninitialize()
 
 def remove_pdf_bookmarks(pdf_path):
     temp_path = pdf_path + ".no_bookmarks.pdf"
@@ -145,21 +169,29 @@ def convert_pptx_to_pdf(input_path, output_path, ppt_slide_bookmarks=True):
 
     pythoncom.CoInitialize()
     ppt_app = None
+    presentation = None
     try:
         ppt_app = win32com.client.DispatchEx("PowerPoint.Application")
         ppt_app.Visible = True  # False にすると不具合の報告あり
-        presentation = ppt_app.Presentations.Open(os.path.abspath(input_path), WithWindow=False)
+        configure_office_security(ppt_app, "powerpoint")
+        presentation = ppt_app.Presentations.Open(os.path.abspath(input_path), ReadOnly=True, WithWindow=False)
         presentation.SaveAs(os.path.abspath(output_path), 32)  # 32 = PDF format
         presentation.Close()
+        presentation = None
         if not ppt_slide_bookmarks:
             remove_pdf_bookmarks(output_path)
     except Exception as e:
         raise OfficeOperationError("Microsoft PowerPoint", input_path, "convert presentation", e) from e
     finally:
-        if ppt_app:
-            ppt_app.Quit()
-            del ppt_app
-        pythoncom.CoUninitialize()
+        try:
+            if presentation is not None:
+                presentation.Close()
+        finally:
+            try:
+                if ppt_app is not None:
+                    ppt_app.Quit()
+            finally:
+                pythoncom.CoUninitialize()
 
 def merge_pdfs_with_bookmarks(temp_files, output_path, add_bookmarks=True):
     merged_pdf = fitz.open()

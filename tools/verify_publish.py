@@ -15,7 +15,7 @@ BLOCKED = re.compile(
     r"[A-Z]:[/\\]01[^/\\\s]+|"
     r"[A-Z]:[/\\][^\r\n]*?のデータ[/\\][^\r\n]*)"
 )
-TEXT_SUFFIXES = {".py", ".md", ".txt", ".bat", ".yml", ".yaml", ".wxs", ".json"}
+TEXT_SUFFIXES = {".py", ".md", ".txt", ".bat", ".ps1", ".yml", ".yaml", ".wxs", ".json"}
 
 
 def verify_bytes(files: dict[str, bytes]) -> None:
@@ -37,7 +37,8 @@ def main() -> None:
     manifest = json.loads((root / "publish-manifest.json").read_text(encoding="utf-8"))
     expected = set(manifest["files"])
     if (root / ".git").is_dir():
-        result = subprocess.run(["git", "-C", str(root), "ls-files", "-z"],
+        result = subprocess.run(["git", "-C", str(root), "ls-files", "--cached", "--others",
+                                 "--exclude-standard", "-z"],
                                 check=True, capture_output=True)
         actual = {name.decode("utf-8") for name in result.stdout.split(b"\0") if name}
     else:

@@ -10,6 +10,7 @@ import m49image_to_pdf as image_converter
 import m50text_to_pdf as text_converter
 import m51zip_extract as zip_extractor
 import m53path_display_map as display_names
+from security_limits import ArchiveBudget
 
 MAX_ARCHIVE_MAIL_EXPANSION_PASSES = 3
 IGNORED_UNCONVERTED_EXTENSIONS = {".ini", ".db", ".tmp"}
@@ -177,7 +178,7 @@ def report_unconverted_files(temp_folder_path, source_folder_path=None, issue_re
     add_issue(issue_report, "Unconverted file list", message)
 
 
-def expand_zips_once(folder_path, failed_paths, issue_report=None):
+def expand_zips_once(folder_path, failed_paths, issue_report=None, *, budget=None):
     zip_files = sorted(
         path
         for path in Path(folder_path).rglob("*")
@@ -189,7 +190,7 @@ def expand_zips_once(folder_path, failed_paths, issue_report=None):
     success_count = 0
     for zip_file in zip_files:
         print(f"ZIP展開処理: {zip_file}")
-        result = zip_extractor.extract_zip_file(zip_file)
+        result = zip_extractor.extract_zip_file(zip_file, budget=budget)
         if result.success:
             success_count += 1
             print(f"ZIP展開完了: {result.output}")
@@ -291,10 +292,11 @@ def expand_mails_once(folder_path, failed_paths, eml_encoding="auto", issue_repo
 def expand_archives_and_mails(folder_path, eml_encoding="auto", issue_report=None, max_passes=MAX_ARCHIVE_MAIL_EXPANSION_PASSES, source_folder_path=None):
     failed_paths = set()
     folder_path = Path(folder_path)
+    archive_budget = ArchiveBudget()
 
     for pass_index in range(1, max_passes + 1):
         print(f"ZIP/メール展開処理 {pass_index}/{max_passes} を開始します。")
-        zip_success_count, zip_target_count = expand_zips_once(folder_path, failed_paths, issue_report=issue_report)
+        zip_success_count, zip_target_count = expand_zips_once(folder_path, failed_paths, issue_report=issue_report, budget=archive_budget)
         mail_success_count, mail_target_count = expand_mails_once(
             folder_path,
             failed_paths,

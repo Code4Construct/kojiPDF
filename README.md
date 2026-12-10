@@ -1,4 +1,4 @@
-# kojiPDF v2.6.3
+# kojiPDF v2.6.4
 
 kojiPDF is a Windows PDF utility for creating structured merged PDFs from folders that contain PDFs, Microsoft Office files, emails, images, text files, and ZIP archives.
 
@@ -65,17 +65,48 @@ See [the review specification](specs/012-document-review/spec.md) and [validatio
 ## Requirements
 
 - Windows
-- Python 3.12 for development and builds (not required to run the installed app)
+- Python 3.12.16 or a newer Python 3.12 patch release for builds (not required to run the installed app)
 - Microsoft Office
   - Required for Word / Excel / PowerPoint to PDF conversion.
 - Microsoft Outlook
   - Used for ordinary `.msg` fallback conversion.
-- Microsoft Edge or Google Chrome
+- Microsoft Word
   - Required for email HTML-body to PDF conversion.
 
 ## Dependencies
 
 See `requirements.txt` for exact versions.
+
+The security update candidate pins PyMuPDF 2.2, Pillow 13.0.0, PySide6 6.12.1,
+pywin32 312, extract-msg 0.58.3, olefile 0.47 and Nuitka 4.4.2.
+`requirements-lock.txt` records the Windows/Python 3.12 dependency resolution.
+Install with `python -m pip install -r requirements.txt -c requirements-lock.txt`.
+This is a version lock, not a package hash verification file.
+
+### Security behavior of the update candidate
+
+Office conversion disables macros before opening documents, suppresses Word
+link updates and Excel events/link updates, and refuses Excel 4.0 macro sheets
+or workbooks that cannot be inspected safely. This does not guarantee that
+Office cannot fetch any external content. Excel sheet exports use separate
+temporary directories for each conversion.
+
+PDF file links are restricted to supported document types and folders. A
+confirmation with the target path is shown before checking or opening a local
+or shared path. Executables, scripts, shortcuts and unknown file types are
+refused. HTTP/HTTPS/mailto links retain their existing behavior.
+
+ZIP processing has a conversion-wide budget of 10,000 entries and 2 GiB of
+expanded data, a 512 MiB member limit, a 1000:1 ratio limit and a 120-second
+per-archive deadline checked between processing steps. These checks are not
+an OS-enforced CPU or memory sandbox. EMZ processing allows up to 64 MiB input
+and 128 MiB expanded data. Image-to-PDF conversion accepts JPEG/PNG/TIFF/BMP
+decoders only, up to 256 MiB input, 100 frames, 100 million pixels per frame
+and 200 million pixels total. Rejected inputs are kept; normal output names
+and PDF ordering remain unchanged.
+
+The candidate requires regression and release validation; a clean dependency
+lookup or a VirusTotal result alone is not proof of absence of vulnerabilities.
 
 - PyMuPDF
 - Pillow
@@ -90,7 +121,7 @@ Use Python 3.12 for source runs, tests, and Nuitka builds:
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -c requirements-lock.txt
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe kojiPDFv2.py
 ```
@@ -102,7 +133,8 @@ $env:PATH = "$PWD\.venv\Scripts;$env:PATH"
 .\build_nuitka.bat
 ```
 
-The build script checks that `python` resolves to Python 3.12.
+The build script checks that `python` resolves to Python 3.12.16 or a newer
+Python 3.12 patch release. CI pins Python 3.12.16 for this candidate.
 
 ### Opening PDFs after MSI installation
 
@@ -146,7 +178,7 @@ This notice is a project documentation summary, not legal advice. For exact obli
 
 ### Pillow
 
-- License: HPND License
+- License in the selected 13.0.0 package: MIT-CMU
 - https://python-pillow.org/
 
 ### pywin32
@@ -168,7 +200,7 @@ This notice is a project documentation summary, not legal advice. For exact obli
 
 ### Nuitka
 
-- License: Apache License 2.0
+- License in the selected 4.4.2 package: AGPL-3.0, with a Runtime Library Exception for covered runtime files
 - https://nuitka.net/
 
 ## Notes
@@ -176,6 +208,6 @@ This notice is a project documentation summary, not legal advice. For exact obli
 - Office file conversion requires Microsoft Office.
 - Ordinary `.msg` fallback conversion uses Microsoft Outlook.
 - Signed/protected `.msg` files may be parsed directly with extract-msg so signature payloads can be ignored without changing the original mail.
-- Email HTML-body conversion requires Microsoft Edge or Google Chrome.
+- Email HTML-body conversion requires Microsoft Word.
 - PDF page resizing and rotation results may depend on the source PDF structure.
 - Always check the official license documentation for each dependency before redistribution.
