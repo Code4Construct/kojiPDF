@@ -219,7 +219,6 @@ def close_word_document_without_saving(document) -> None:
 def quit_word_without_saving(word) -> None:
     try:
         word.DisplayAlerts = 0
-        configure_office_security(word, "word")
     except Exception:
         pass
     try:
@@ -307,6 +306,7 @@ def convert_html_to_pdf(html_path: Path, pdf_path: Path) -> None:
         word = run_with_com_retry(lambda: win32com.client.DispatchEx("Word.Application"), "Microsoft Word")
         word.Visible = False
         word.DisplayAlerts = 0
+        configure_office_security(word, "word")
         try:
             word.Options.SaveNormalPrompt = False
         except Exception:

@@ -2,6 +2,13 @@
 
 This repository now consolidates the separate kojiPDF version repositories into the main `Code4Construct/kojiPDF` repository.
 
+## v2.6.5
+
+- Apply mail HTML Word macro and external-link security settings before opening the document; abort conversion if required settings fail.
+- Add regression tests for pre-open protection, refused security settings and Word cleanup.
+- Update application displays, executable metadata and installer version definitions to v2.6.5.
+- Release build and final packaged validation remain pending; earlier VirusTotal results apply to v2.6.4 artifacts only.
+
 ## v2.6.4
 
 - Update application displays, executable metadata and installer version definitions to v2.6.4 (security update candidate; Actions build and packaged validation remain pending).
